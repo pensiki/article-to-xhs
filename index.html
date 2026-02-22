@@ -1,0 +1,604 @@
+<!DOCTYPE html>
+<html lang="zh">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>文章转小红书图片</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
+<style>
+/* 全部使用系统字体，不引入任何外部字体，避免跨域报错 */
+:root {
+  --bg: #f7f3ee; --ink: #1c1814; --mid: #7a6a5e;
+  --soft: #e8e0d4; --white: #fdfaf6; --red: #d94f3d;
+  --font: 'PingFang SC','Hiragino Sans GB','Microsoft YaHei','SimSun',sans-serif;
+  --font-serif: 'Songti SC','SimSun','STSong',serif;
+}
+* { margin: 0; padding: 0; box-sizing: border-box; }
+body { background: var(--bg); font-family: var(--font); color: var(--ink); min-height: 100vh; }
+
+.app { display: flex; flex-direction: column; min-height: 100vh; }
+
+/* ── LEFT (controls panel) ── */
+.left {
+  background: var(--white); border-bottom: 1px solid var(--soft);
+  padding: 20px 16px; display: flex; flex-direction: column; gap: 16px;
+  max-width: 680px; margin: 0 auto; width: 100%;
+}
+.logo { font-size: 1.3rem; font-weight: 700; font-family: var(--font); }
+.logo span { color: var(--red); }
+
+.label {
+  font-size: 0.68rem; letter-spacing: 0.1em; text-transform: uppercase;
+  color: var(--mid); font-weight: 600; margin-bottom: 6px;
+  display: flex; align-items: center; justify-content: space-between;
+}
+.auto-tag {
+  font-size: 0.6rem; background: #e8f5e9; color: #2e7d32;
+  border-radius: 100px; padding: 1px 7px; font-weight: 500;
+  opacity: 0; transition: opacity 0.3s; text-transform: none; letter-spacing: 0;
+}
+.auto-tag.show { opacity: 1; }
+
+textarea {
+  width: 100%; height: 160px; padding: 12px;
+  background: var(--bg); border: 1.5px solid var(--soft);
+  border-radius: 6px; font-family: var(--font); font-size: 0.85rem;
+  line-height: 1.7; color: var(--ink); resize: vertical; outline: none;
+  transition: border-color 0.2s;
+}
+textarea:focus { border-color: var(--red); }
+textarea::placeholder { color: #bbb; }
+
+input[type="text"] {
+  width: 100%; padding: 9px 12px;
+  background: var(--bg); border: 1.5px solid var(--soft);
+  border-radius: 6px; font-family: var(--font); font-size: 0.85rem;
+  color: var(--ink); outline: none; transition: border-color 0.2s;
+}
+input:focus { border-color: var(--red); }
+
+.stats-strip {
+  display: grid; grid-template-columns: repeat(3,1fr);
+  gap: 1px; background: var(--soft); border-radius: 6px; overflow: hidden;
+}
+.ss { background: var(--white); padding: 9px 6px; text-align: center; }
+.ss-v { font-size: 1rem; font-weight: 700; }
+.ss-l { font-size: 0.6rem; color: var(--mid); margin-top: 2px; }
+
+.themes { display: grid; grid-template-columns: repeat(3,1fr); gap: 8px; }
+.swatch {
+  aspect-ratio: 1; border-radius: 6px; cursor: pointer;
+  border: 2px solid transparent; transition: all 0.15s;
+}
+.swatch.active { border-color: var(--ink); transform: scale(1.1); }
+.swatch[data-t="cream"] { background: linear-gradient(135deg,#fdf8f0,#f0e4cd); }
+.swatch[data-t="white"] { background: #fff; border-color: #ddd; }
+.swatch[data-t="sage"]  { background: linear-gradient(135deg,#f0f5ef,#d6e8d0); }
+.swatch-label { display: block; text-align: center; font-size: 0.62rem; color: var(--mid); margin-top: 3px; }
+
+.slider-row { display: flex; align-items: center; gap: 10px; }
+.slider-row input[type="range"] { flex: 1; accent-color: var(--red); }
+.slider-val { font-size: 0.78rem; color: var(--mid); width: 38px; text-align: right; flex-shrink: 0; }
+
+.btn-primary {
+  width: 100%; padding: 13px; background: var(--ink); color: #fdf8f0;
+  border: none; border-radius: 6px; font-family: var(--font);
+  font-size: 0.95rem; font-weight: 700; letter-spacing: 0.06em;
+  cursor: pointer; transition: all 0.2s;
+}
+.btn-primary:hover { background: #2d2420; box-shadow: 0 4px 16px rgba(0,0,0,0.2); }
+
+.btn-row { display: flex; gap: 8px; }
+.btn-outline {
+  flex: 1; padding: 10px; background: transparent;
+  border: 1.5px solid var(--ink); border-radius: 6px;
+  font-family: var(--font); font-size: 0.82rem; font-weight: 600;
+  cursor: pointer; color: var(--ink); transition: all 0.2s;
+}
+.btn-outline:hover { background: var(--ink); color: white; }
+.btn-outline:disabled { opacity: 0.3; cursor: not-allowed; }
+
+/* ── RIGHT ── */
+.right { padding: 24px 16px 48px; background: #e8e3dc; flex: 1; }
+.right-header {
+  display: flex; align-items: center; justify-content: space-between; margin-bottom: 20px;
+  max-width: 680px; margin-left: auto; margin-right: auto;
+}
+.right-title { font-size: 1rem; font-weight: 700; }
+.page-badge { font-size: 0.75rem; color: var(--mid); background: white; padding: 3px 12px; border-radius: 100px; }
+
+.cards-grid { display: flex; flex-direction: column; gap: 20px; align-items: center; max-width: 680px; margin: 0 auto; }
+.card-item { position: relative; animation: up 0.35s ease; }
+@keyframes up { from{opacity:0;transform:translateY(10px);}to{opacity:1;transform:translateY(0);} }
+.card-num {
+  position: absolute; top: -9px; left: -9px; width: 26px; height: 26px;
+  background: var(--ink); color: white; border-radius: 50%; font-size: 0.68rem;
+  font-weight: 700; display: flex; align-items: center; justify-content: center; z-index: 10;
+}
+
+.placeholder {
+  display: flex; flex-direction: column; align-items: center;
+  justify-content: center; min-height: 240px; color: var(--mid); text-align: center; gap: 10px;
+}
+.placeholder-icon { font-size: 2.5rem; opacity: 0.3; }
+.placeholder p { font-size: 0.82rem; opacity: 0.65; line-height: 1.8; }
+
+#progress-bar {
+  position: fixed; top: 0; left: 0; height: 3px;
+  background: var(--red); transition: width 0.25s; z-index: 999; display: none;
+}
+
+/* ══════════════════════════════════════
+   XHS CARD STYLES — 用于 DOM 渲染 + html2canvas 截图
+   卡片固定宽度 375px，渲染时 scale:3 输出 1125px 高清图
+   ══════════════════════════════════════ */
+
+/* 卡片容器 */
+.xhs-card {
+  width: min(375px, 100%);
+  font-family: var(--font);
+  position: relative;
+  overflow: hidden;
+  border-radius: 10px;
+  box-shadow: 0 8px 32px rgba(0,0,0,0.13);
+  flex-shrink: 0;
+}
+
+/* 预览时显示在右侧 */
+.card-preview-wrap {
+  display: block;
+}
+
+/* 主题 */
+.xhs-card.t-cream { background: linear-gradient(150deg,#fdf8f0 0%,#f0e0c4 100%); color: #1c1814; }
+.xhs-card.t-white { background: #ffffff; color: #1c1814; }
+.xhs-card.t-sage  { background: linear-gradient(150deg,#f2f7f0 0%,#cce8c4 100%); color: #1a2e1c; }
+
+/* 内容区 padding */
+.card-body { padding: 40px 36px 36px; position: relative; z-index: 2; }
+
+/* 装饰圆 */
+.card-deco {
+  position: absolute; border-radius: 50%; pointer-events: none; z-index: 1;
+}
+
+/* ── 封面 ── */
+.card-cover .card-body { min-height: 530px; display: flex; flex-direction: column; justify-content: flex-end; }
+
+.cover-tag {
+  font-size: 11px; letter-spacing: 0.15em; text-transform: uppercase;
+  opacity: 0.4; font-weight: 400; margin-bottom: 14px;
+}
+.cover-accent { width: 44px; height: 4px; border-radius: 2px; margin-bottom: 18px; }
+.t-cream .cover-accent, .t-white .cover-accent { background: #d94f3d; }
+.t-sage  .cover-accent { background: #3a7a42; }
+
+.cover-title {
+  font-size: 26px; font-weight: 700; line-height: 1.5;
+  margin-bottom: 14px; letter-spacing: 0.01em;
+  font-family: var(--font-serif);
+}
+.cover-meta { font-size: 13px; opacity: 0.5; margin-bottom: 24px; }
+
+.cover-stats { display: flex; gap: 2px; border-radius: 6px; overflow: hidden; }
+.cstat {
+  flex: 1; padding: 12px 8px; text-align: center;
+  background: rgba(0,0,0,0.06);
+}
+.t-white .cstat { background: rgba(0,0,0,0.05); }
+.cstat-n {
+  font-size: 20px; font-weight: 700; line-height: 1; margin-bottom: 4px;
+  font-family: var(--font-serif);
+}
+.t-cream .cstat-n, .t-white .cstat-n { color: #d94f3d; }
+.t-sage  .cstat-n { color: #3a7a42; }
+.cstat-l { font-size: 10px; opacity: 0.45; letter-spacing: 0.04em; }
+
+/* ── 正文页 ── */
+.card-content .card-body { min-height: 530px; display: flex; flex-direction: column; }
+
+.content-header {
+  display: flex; align-items: flex-start; justify-content: space-between;
+  padding-bottom: 14px; border-bottom: 1px solid rgba(0,0,0,0.09); margin-bottom: 16px;
+}
+.t-sage .content-header { border-bottom-color: rgba(0,0,0,0.09); }
+.t-white .content-header { border-bottom-color: rgba(0,0,0,0.07); }
+
+.content-title-small {
+  font-size: 12px; font-weight: 600; opacity: 0.4;
+  max-width: 78%; line-height: 1.4;
+}
+.content-page { font-size: 11px; opacity: 0.3; flex-shrink: 0; letter-spacing: 0.04em; }
+
+.content-accent { width: 32px; height: 3px; border-radius: 2px; margin-bottom: 18px; }
+.t-cream .content-accent, .t-white .content-accent { background: #d94f3d; }
+.t-sage  .content-accent { background: #3a7a42; }
+
+.content-text {
+  flex: 1;
+  font-size: 15px; /* overridden inline */
+  line-height: 2.05;
+  font-family: var(--font-serif);
+  text-align: justify;
+  letter-spacing: 0.02em;
+  word-break: break-all;
+}
+.content-text p + p { margin-top: 0.8em; }
+
+.content-footer {
+  margin-top: 16px; text-align: center;
+  font-size: 11px; opacity: 0.22; letter-spacing: 0.06em;
+}
+
+/* ── 结尾页 ── */
+.card-end .card-body {
+  min-height: 400px; display: flex; flex-direction: column;
+  align-items: center; justify-content: center; text-align: center; gap: 0;
+}
+.end-icon { font-size: 36px; opacity: 0.18; margin-bottom: 18px; }
+.end-title { font-size: 26px; font-weight: 700; font-family: var(--font-serif); margin-bottom: 12px; }
+.end-accent { width: 40px; height: 3px; border-radius: 2px; margin: 0 auto 18px; }
+.t-cream .end-accent, .t-white .end-accent { background: #d94f3d; }
+.t-sage  .end-accent  { background: #3a7a42; }
+.end-sub { font-size: 13px; opacity: 0.5; line-height: 1.9; margin-bottom: 24px; }
+.end-author { font-size: 12px; opacity: 0.3; letter-spacing: 0.06em; }
+</style>
+</head>
+<body>
+<div id="progress-bar"></div>
+
+<!-- 离屏渲染容器，不可见 -->
+<div id="offscreen" style="position:fixed;left:-9999px;top:0;pointer-events:none;"></div>
+
+<div class="app">
+  <!-- LEFT -->
+  <div class="left">
+    <div class="logo">小红书<span>排版</span></div>
+
+    <div>
+      <div class="label">粘贴文章</div>
+      <textarea id="article" placeholder="把完整的文章内容粘贴在这里…&#10;&#10;工具会自动分页，排版成适合小红书发布的竖版图片。"></textarea>
+    </div>
+
+    <div class="stats-strip">
+      <div class="ss"><div class="ss-v" id="s-chars">—</div><div class="ss-l">字数</div></div>
+      <div class="ss"><div class="ss-v" id="s-pages">—</div><div class="ss-l">预计页数</div></div>
+      <div class="ss"><div class="ss-v" id="s-time">—</div><div class="ss-l">阅读时间</div></div>
+    </div>
+
+    <div>
+      <div class="label">文章标题 <span class="auto-tag" id="tag-title">✓ 自动识别</span></div>
+      <input type="text" id="f-title" placeholder="粘贴文章后自动识别">
+    </div>
+    <div>
+      <div class="label">作者 / 来源 <span class="auto-tag" id="tag-author">✓ 自动识别</span></div>
+      <input type="text" id="f-author" placeholder="粘贴文章后自动识别">
+    </div>
+
+    <div>
+      <div class="label" style="margin-bottom:10px;">卡片主题</div>
+      <div class="themes">
+        <div><div class="swatch active" data-t="cream" onclick="pickTheme('cream',this)"></div><span class="swatch-label">米白</span></div>
+        <div><div class="swatch" data-t="white" onclick="pickTheme('white',this)"></div><span class="swatch-label">纯白</span></div>
+        <div><div class="swatch" data-t="sage"  onclick="pickTheme('sage',this)"></div><span class="swatch-label">竹绿</span></div>
+      </div>
+    </div>
+
+    <div>
+      <div class="label">正文字号</div>
+      <div class="slider-row">
+        <input type="range" id="font-size" min="13" max="22" value="15" oninput="updateFs(this.value)">
+        <span class="slider-val" id="fs-val">15px</span>
+      </div>
+    </div>
+
+    <div>
+      <div class="label">每页字数</div>
+      <div class="slider-row">
+        <input type="range" id="cpp" min="100" max="420" value="280" step="10" oninput="updateCpp(this.value)">
+        <span class="slider-val" id="cpp-val">280字</span>
+      </div>
+    </div>
+
+    <button class="btn-primary" onclick="generate()">✦ 生成图片预览</button>
+    <div class="btn-row">
+      <button class="btn-outline" id="dl-all" onclick="downloadAll()" disabled>⬇ 全部下载</button>
+      <button class="btn-outline" id="dl-zip" onclick="downloadZip()" disabled>📦 打包ZIP</button>
+    </div>
+  </div>
+
+  <!-- RIGHT -->
+  <div class="right">
+    <div class="right-header">
+      <span class="right-title">预览</span>
+      <span class="page-badge" id="page-count">尚未生成</span>
+    </div>
+    <div class="cards-grid" id="grid">
+      <div class="placeholder">
+        <div class="placeholder-icon">✍️</div>
+        <p>粘贴文章后点击「生成图片预览」<br>文章将自动分页排版成<br>适合小红书发布的竖版图片</p>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+let theme = 'cream';
+let fontSize = 15;
+let cpp = 280;
+let cardEls = [];   // DOM节点 for html2canvas
+let cachedCanvases = []; // rendered canvases
+
+// Events
+document.getElementById('article').addEventListener('input', () => { liveStats(); autoDetect(); });
+document.getElementById('f-title').addEventListener('input', function(){ this.dataset.manual='1'; document.getElementById('tag-title').classList.remove('show'); });
+document.getElementById('f-author').addEventListener('input', function(){ this.dataset.manual='1'; document.getElementById('tag-author').classList.remove('show'); });
+
+function pickTheme(t, el) {
+  theme = t;
+  document.querySelectorAll('.swatch').forEach(s => s.classList.remove('active'));
+  el.classList.add('active');
+}
+function updateFs(v) { fontSize = parseInt(v); document.getElementById('fs-val').textContent = v + 'px'; }
+function updateCpp(v) { cpp = parseInt(v); document.getElementById('cpp-val').textContent = v + '字'; }
+
+function liveStats() {
+  const text = document.getElementById('article').value.trim();
+  if (!text) return;
+  const chars = text.length;
+  const cppNow = parseInt(document.getElementById('cpp').value);
+  const pages = Math.ceil(chars / cppNow) + 2;
+  const mins = Math.ceil(chars / 400);
+  document.getElementById('s-chars').textContent = chars.toLocaleString('zh-CN');
+  document.getElementById('s-pages').textContent = pages + '张';
+  document.getElementById('s-time').textContent = mins < 60 ? mins + 'min' : Math.floor(mins/60) + 'h' + (mins%60) + 'm';
+}
+
+function autoDetect() {
+  const raw = document.getElementById('article').value;
+  if (!raw.trim()) return;
+  const lines = raw.split('\n').map(l => l.trim()).filter(Boolean);
+
+  const titleInput = document.getElementById('f-title');
+  if (!titleInput.dataset.manual) {
+    for (let i = 0; i < Math.min(3, lines.length); i++) {
+      const l = lines[i];
+      if (/记者|来源|编辑|出品|作者|reporter|source/i.test(l)) continue;
+      if (l.length >= 2 && l.length <= 60) {
+        if (l !== titleInput.value) { titleInput.value = l; flash('tag-title'); }
+        break;
+      }
+    }
+  }
+
+  const authorInput = document.getElementById('f-author');
+  if (!authorInput.dataset.manual) {
+    let found = '';
+    for (const line of lines.slice(0, 20)) {
+      let m;
+      m = line.match(/^来[源原][：:/／]\s*(.+)/); if (m) { found = m[1].trim(); break; }
+      m = line.match(/^(?:作者|撰文|出品人|文)[：:/／]\s*(.+)/); if (m) { found = m[1].trim(); break; }
+      m = line.match(/(\S+)\s+(\S+)\s+记者/); if (m) { found = m[2] + ' 记者'; break; }
+      m = line.match(/([^\s　，,。\d（(【]{2,6})记者/);
+      if (m && !/网|报|社|台|周刊|杂志|news/i.test(m[1])) { found = m[1].trim() + ' 记者'; break; }
+      m = line.match(/记者[　\s：:]*([^\s　，,。\d]{2,6})/); if (m) { found = '记者 ' + m[1].trim(); break; }
+      m = line.match(/^([^\s　，,]{2,6})\s*(?:报道|撰稿|整理)/); if (m) { found = m[1].trim(); break; }
+      m = line.match(/^编辑[：:]\s*(.+)/); if (m) { found = '编辑 ' + m[1].trim(); break; }
+      m = line.match(/^文[/／｜|]\s*([^\s]{2,10})/); if (m) { found = m[1].trim(); break; }
+      m = line.match(/[（(](?:记者|编辑|文)[　\s]*([^\s）)]{2,8})[）)]/); if (m) { found = m[1].trim(); break; }
+    }
+    if (found && found !== authorInput.value) { authorInput.value = found; flash('tag-author'); }
+  }
+}
+
+function flash(id) {
+  const el = document.getElementById(id);
+  el.classList.add('show');
+  setTimeout(() => el.classList.remove('show'), 3000);
+}
+
+function esc(s) {
+  return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+}
+
+// ── DOM CARD BUILDERS ──
+
+function makeCoverDOM(title, author, chars, timeStr, total) {
+  const div = document.createElement('div');
+  div.className = `xhs-card card-cover t-${theme}`;
+
+  // deco circles (no external resources)
+  div.innerHTML = `
+    <div class="card-deco" style="width:300px;height:300px;background:currentColor;opacity:0.03;top:-60px;right:-80px;border-radius:50%;"></div>
+    <div class="card-deco" style="width:160px;height:160px;background:currentColor;opacity:0.03;bottom:80px;left:-40px;border-radius:50%;"></div>
+  `;
+
+  const body = document.createElement('div');
+  body.className = 'card-body';
+  body.innerHTML = `
+    <div class="cover-tag">Article · 完整阅读</div>
+    <div class="cover-accent"></div>
+    <div class="cover-title">${esc(title)}</div>
+    <div class="cover-meta">${esc(author)} &nbsp;·&nbsp; 共 ${total} 页</div>
+    <div class="cover-stats">
+      <div class="cstat"><div class="cstat-n">${chars.toLocaleString('zh-CN')}</div><div class="cstat-l">字数</div></div>
+      <div class="cstat"><div class="cstat-n">${esc(timeStr)}</div><div class="cstat-l">阅读时长</div></div>
+      <div class="cstat"><div class="cstat-n">${total}</div><div class="cstat-l">共几页</div></div>
+    </div>
+  `;
+  div.appendChild(body);
+  return div;
+}
+
+function makeContentDOM(title, paras, pageNum, total) {
+  const div = document.createElement('div');
+  div.className = `xhs-card card-content t-${theme}`;
+  div.innerHTML = `<div class="card-deco" style="width:220px;height:220px;background:currentColor;opacity:0.025;bottom:-50px;right:-60px;border-radius:50%;"></div>`;
+
+  const body = document.createElement('div');
+  body.className = 'card-body';
+
+  const textHtml = paras.map(p => `<p>${esc(p)}</p>`).join('');
+  body.innerHTML = `
+    <div class="content-header">
+      <div class="content-title-small">${esc(title)}</div>
+      <div class="content-page">${pageNum} / ${total}</div>
+    </div>
+    <div class="content-accent"></div>
+    <div class="content-text" style="font-size:${fontSize}px;">${textHtml}</div>
+    <div class="content-footer">— ${pageNum} —</div>
+  `;
+  div.appendChild(body);
+  return div;
+}
+
+function makeEndDOM(title, author, timeStr) {
+  const div = document.createElement('div');
+  div.className = `xhs-card card-end t-${theme}`;
+  div.innerHTML = `<div class="card-deco" style="width:280px;height:280px;background:currentColor;opacity:0.04;top:50%;left:50%;transform:translate(-50%,-50%);border-radius:50%;"></div>`;
+
+  const body = document.createElement('div');
+  body.className = 'card-body';
+  body.innerHTML = `
+    <div class="end-icon">✦</div>
+    <div class="end-title">全文完</div>
+    <div class="end-accent"></div>
+    <div class="end-sub">感谢你读完《${esc(title)}》<br>共花了约 ${esc(timeStr)} 的时间</div>
+    <div class="end-author">${esc(author)}</div>
+  `;
+  div.appendChild(body);
+  return div;
+}
+
+// ── CHUNK ──
+function chunkParas(paras, maxChars) {
+  const chunks = []; let cur = [], count = 0;
+  for (const p of paras) {
+    if (count + p.length > maxChars && cur.length > 0) { chunks.push(cur); cur = [p]; count = p.length; }
+    else { cur.push(p); count += p.length; }
+  }
+  if (cur.length) chunks.push(cur);
+  return chunks;
+}
+
+// ── GENERATE ──
+function generate() {
+  const raw = document.getElementById('article').value.trim();
+  if (!raw) { alert('请先粘贴文章内容～'); return; }
+
+  const title  = document.getElementById('f-title').value.trim() || '无标题文章';
+  const author = document.getElementById('f-author').value.trim() || '佚名';
+  const chars  = raw.length;
+  const mins   = Math.ceil(chars / 400);
+  const timeStr = mins < 60 ? `${mins} min` : `${Math.floor(mins/60)}h ${mins%60}m`;
+  const paras  = raw.split(/\n+/).map(p => p.trim()).filter(Boolean);
+  const chunks = chunkParas(paras, cpp);
+  const total  = chunks.length + 2;
+
+  // 清理离屏容器
+  const off = document.getElementById('offscreen');
+  off.innerHTML = '';
+  cardEls = [];
+  cachedCanvases = [];
+
+  // 构建所有卡片 DOM 放入离屏
+  const cover = makeCoverDOM(title, author, chars, timeStr, total);
+  off.appendChild(cover); cardEls.push(cover);
+
+  chunks.forEach((chunk, i) => {
+    const c = makeContentDOM(title, chunk, i+2, total);
+    off.appendChild(c); cardEls.push(c);
+  });
+
+  const end = makeEndDOM(title, author, timeStr);
+  off.appendChild(end); cardEls.push(end);
+
+  // 渲染预览（小尺寸 DOM 直接展示）
+  const grid = document.getElementById('grid');
+  grid.innerHTML = '';
+
+  cardEls.forEach((el, i) => {
+    const clone = el.cloneNode(true);
+    clone.style.cssText = 'box-shadow:0 8px 32px rgba(0,0,0,0.13);border-radius:10px;';
+    const wrap = document.createElement('div');
+    wrap.className = 'card-item';
+    const badge = document.createElement('div');
+    badge.className = 'card-num'; badge.textContent = i+1;
+    wrap.appendChild(badge); wrap.appendChild(clone);
+    grid.appendChild(wrap);
+  });
+
+  document.getElementById('page-count').textContent = `共 ${total} 张图片`;
+  document.getElementById('dl-all').disabled = false;
+  document.getElementById('dl-zip').disabled = false;
+  liveStats();
+}
+
+// ── HTML2CANVAS CONFIG (no external resources → no CORS) ──
+function cardToCanvas(el) {
+  return html2canvas(el, {
+    scale: 3,
+    useCORS: false,      // 不需要跨域，我们没有外部资源
+    allowTaint: true,    // 允许本地资源绘制
+    logging: false,
+    backgroundColor: null,
+    imageTimeout: 0,
+    removeContainer: false,
+    width: el.offsetWidth,
+    height: el.offsetHeight,
+  });
+}
+
+async function renderAll() {
+  if (cachedCanvases.length === cardEls.length) return cachedCanvases;
+  cachedCanvases = [];
+  const bar = document.getElementById('progress-bar');
+  bar.style.display = 'block';
+  for (let i = 0; i < cardEls.length; i++) {
+    bar.style.width = ((i+1)/cardEls.length*100) + '%';
+    const canvas = await cardToCanvas(cardEls[i]);
+    cachedCanvases.push(canvas);
+  }
+  bar.style.display = 'none'; bar.style.width = '0';
+  return cachedCanvases;
+}
+
+async function downloadAll() {
+  const btn = document.getElementById('dl-all');
+  btn.disabled = true; btn.textContent = '渲染中…';
+  const canvases = await renderAll();
+  btn.textContent = '下载中…';
+  for (let i = 0; i < canvases.length; i++) {
+    const a = document.createElement('a');
+    a.href = canvases[i].toDataURL('image/png');
+    a.download = `小红书_${String(i+1).padStart(2,'0')}.png`;
+    a.click();
+    await new Promise(r => setTimeout(r, 350));
+  }
+  btn.disabled = false; btn.textContent = '⬇ 全部下载';
+}
+
+async function downloadZip() {
+  const btn = document.getElementById('dl-zip');
+  btn.disabled = true; btn.textContent = '渲染中…';
+  const canvases = await renderAll();
+  btn.textContent = '打包中…';
+
+  const zip = new JSZip();
+  const title = document.getElementById('f-title').value.trim() || 'article';
+  const folder = zip.folder(title);
+
+  for (let i = 0; i < canvases.length; i++) {
+    const data = canvases[i].toDataURL('image/png').split(',')[1];
+    folder.file(`${String(i+1).padStart(2,'0')}.png`, data, { base64: true });
+    await new Promise(r => setTimeout(r, 10));
+  }
+  const blob = await zip.generateAsync({ type:'blob' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob); a.download = `${title}_小红书图片.zip`; a.click();
+  btn.disabled = false; btn.textContent = '📦 打包ZIP';
+}
+</script>
+</body>
+</html>
