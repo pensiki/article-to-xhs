@@ -215,6 +215,16 @@ input:focus { border-color: var(--red); }
 .t-cream .content-accent, .t-white .content-accent { background: #d94f3d; }
 .t-sage  .content-accent { background: #3a7a42; }
 
+.first-meta {
+  display: flex; gap: 12px; flex-wrap: wrap;
+  font-size: 11px; opacity: 0.45; margin-bottom: 16px;
+  letter-spacing: 0.03em;
+}
+.first-meta span { display: flex; align-items: center; }
+.first-meta span + span::before {
+  content: '·'; margin-right: 12px; opacity: 0.5;
+}
+
 .content-text {
   flex: 1;
   font-size: 15px; /* overridden inline */
@@ -348,7 +358,7 @@ function liveStats() {
   if (!text) return;
   const chars = text.length;
   const cppNow = parseInt(document.getElementById('cpp').value);
-  const pages = Math.ceil(chars / cppNow) + 2;
+  const pages = Math.ceil(chars / cppNow);
   const mins = Math.ceil(chars / 400);
   document.getElementById('s-chars').textContent = chars.toLocaleString('zh-CN');
   document.getElementById('s-pages').textContent = pages + '张';
@@ -404,28 +414,28 @@ function esc(s) {
 
 // ── DOM CARD BUILDERS ──
 
-function makeCoverDOM(title, author, chars, timeStr, total) {
+function makeCoverDOM(title, author, chars, timeStr, total, firstParas) {
   const div = document.createElement('div');
-  div.className = `xhs-card card-cover t-${theme}`;
-
-  // deco circles (no external resources)
-  div.innerHTML = `
-    <div class="card-deco" style="width:300px;height:300px;background:currentColor;opacity:0.03;top:-60px;right:-80px;border-radius:50%;"></div>
-    <div class="card-deco" style="width:160px;height:160px;background:currentColor;opacity:0.03;bottom:80px;left:-40px;border-radius:50%;"></div>
-  `;
+  div.className = `xhs-card card-content t-${theme}`;
+  div.innerHTML = ``;
 
   const body = document.createElement('div');
   body.className = 'card-body';
+
+  const textHtml = firstParas.map(p => `<p>${esc(p)}</p>`).join('');
   body.innerHTML = `
-    <div class="cover-tag">Article · 完整阅读</div>
-    <div class="cover-accent"></div>
-    <div class="cover-title">${esc(title)}</div>
-    <div class="cover-meta">${esc(author)} &nbsp;·&nbsp; 共 ${total} 页</div>
-    <div class="cover-stats">
-      <div class="cstat"><div class="cstat-n">${chars.toLocaleString('zh-CN')}</div><div class="cstat-l">字数</div></div>
-      <div class="cstat"><div class="cstat-n">${esc(timeStr)}</div><div class="cstat-l">阅读时长</div></div>
-      <div class="cstat"><div class="cstat-n">${total}</div><div class="cstat-l">共几页</div></div>
+    <div class="content-header">
+      <div class="content-title-small">${esc(title)}</div>
+      <div class="content-page">1 / ${total}</div>
     </div>
+    <div class="content-accent"></div>
+    <div class="first-meta">
+      <span>${esc(author)}</span>
+      <span>${chars.toLocaleString('zh-CN')} 字</span>
+      <span>${esc(timeStr)} 阅读</span>
+    </div>
+    <div class="content-text" style="font-size:${fontSize}px;">${textHtml}</div>
+    <div class="content-footer">— 1 —</div>
   `;
   div.appendChild(body);
   return div;
@@ -434,7 +444,7 @@ function makeCoverDOM(title, author, chars, timeStr, total) {
 function makeContentDOM(title, paras, pageNum, total) {
   const div = document.createElement('div');
   div.className = `xhs-card card-content t-${theme}`;
-  div.innerHTML = `<div class="card-deco" style="width:220px;height:220px;background:currentColor;opacity:0.025;bottom:-50px;right:-60px;border-radius:50%;"></div>`;
+  div.innerHTML = ``;
 
   const body = document.createElement('div');
   body.className = 'card-body';
@@ -494,7 +504,7 @@ function generate() {
   const timeStr = mins < 60 ? `${mins} min` : `${Math.floor(mins/60)}h ${mins%60}m`;
   const paras  = raw.split(/\n+/).map(p => p.trim()).filter(Boolean);
   const chunks = chunkParas(paras, cpp);
-  const total  = chunks.length + 2;
+  const total  = chunks.length;
 
   // 清理离屏容器
   const off = document.getElementById('offscreen');
@@ -503,16 +513,14 @@ function generate() {
   cachedCanvases = [];
 
   // 构建所有卡片 DOM 放入离屏
-  const cover = makeCoverDOM(title, author, chars, timeStr, total);
+  // 第一张直接用正文内容（不再单独做封面）
+  const cover = makeCoverDOM(title, author, chars, timeStr, total, chunks[0] || []);
   off.appendChild(cover); cardEls.push(cover);
 
-  chunks.forEach((chunk, i) => {
+  chunks.slice(1).forEach((chunk, i) => {
     const c = makeContentDOM(title, chunk, i+2, total);
     off.appendChild(c); cardEls.push(c);
   });
-
-  const end = makeEndDOM(title, author, timeStr);
-  off.appendChild(end); cardEls.push(end);
 
   // 渲染预览（小尺寸 DOM 直接展示）
   const grid = document.getElementById('grid');
